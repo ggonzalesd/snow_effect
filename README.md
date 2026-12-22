@@ -1,30 +1,57 @@
 # SnowEffect
 
-## Requisitos
-* Solo para el sistema operativo `Gnu/linux`  
-* Tener instalado la librería `ncurses.h`  
-* Tener instalado el compilador `g++`  
-* Agregar el directorio `~/.local/bin/` al `PATH`
+Nieve en la terminal con física simulada, en CPU o GPU. Solo para GNU/Linux.
 
-## Compilar/Ejecutar
-```sh
-g++ main.cpp -o main -lncurses  
-./main
-```
+- **Viento** con ráfagas y turbulencia.
+- **Acumulación real**: la nieve se amontona donde cae.
+- **Ratón**: arrastra para cavar y lanzar la nieve.
 
 ## Instalar
-Usar el siguiente código o copiar directamente el archivo `main` en el directorio `~/.local/bin/` con el nombre `snoweffect`  
+
+Hace falta [Rust](https://rustup.rs).
+
 ```sh
-g++ main.cpp -o main -lncurses  
-THIS_DIR=$(pwd)  
-cd ~  
-if [ -d .local ]; then cd .local; else mkdir .local; cd .local; fi  
-if [ -d bin ]; then cd bin; else mkdir bin; cd bin; fi  
-cp "$THIS_DIR/main" snoweffect  
-cd $THIS_DIR
+cargo install --path .                        # con GPU (Vulkan)
+cargo install --path . --no-default-features  # solo CPU
+snoweffect
 ```
 
-### Ejecutar despues de instalar
+## Motores
+
+| Motor | Dónde | Qué simula |
+|---|---|---|
+| `mpm` | GPU | La nieve como material: se compacta, se endurece y se rompe (MLS-MPM, modelo de [Stomakhin et al. 2013](https://doi.org/10.1145/2461912.2461948)) |
+| `drift` | CPU | Copos sobre un manto con ángulo de reposo, avalanchas y erosión por viento |
+
+Por defecto usa `mpm` si hay una GPU con Vulkan, y si no `drift`.
+
+## Uso
+
 ```sh
-snoweffect  
+snoweffect --wind 40 --intensity 3   # ventisca
+snoweffect --mode drift              # solo CPU
+snoweffect --gpu high                # GPU dedicada
+snoweffect --style ascii             # sin caracteres Unicode
+snoweffect --snapshot 120            # imprime cómo queda tras 2 minutos
 ```
+
+| Tecla | Acción | Tecla | Acción |
+|---|---|---|---|
+| `←` `→` | viento | `m` | cambiar de motor |
+| `↑` `↓` | cantidad de nieve | `r` | empezar de cero |
+| `espacio` | ráfaga | `p` | pausa |
+| `h` | barra de estado | `q` `Esc` | salir |
+
+Más opciones con `snoweffect --help`.
+
+## Desarrollo
+
+```sh
+cargo test --release
+```
+
+Las pruebas de GPU se omiten si no hay Vulkan.
+
+## Licencia
+
+[MIT](LICENSE)

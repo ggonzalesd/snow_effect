@@ -1,0 +1,30 @@
+[package]
+name = "snow_effect"
+version = "0.1.0"
+edition = "2024"
+description = "Nieve en la terminal, con física real en CPU o GPU"
+license = "MIT"
+repository = "https://github.com/ggonzalesd/snow_effect"
+
+[lib]
+name = "snow_effect"
+
+[[bin]]
+name = "snoweffect"
+path = "src/main.rs"
+
+[dependencies]
+bytemuck = { version = "1.25.2", features = ["derive"], optional = true }
+crossterm = "0.29.0"
+lexopt = "0.3.2"
+pollster = { version = "1.0.3", optional = true }
+signal-hook = "0.4.6"
+wgpu = { version = "31.0.1", default-features = false, features = ["vulkan", "wgsl", "std"], optional = true }
+
+[features]
+default = ["gpu"]
+gpu = ["dep:wgpu", "dep:bytemuck", "dep:pollster"]
+
+[profile.release]
+lto = "thin"
+strip = true
