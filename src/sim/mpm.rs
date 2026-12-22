@@ -455,11 +455,17 @@ mod tests {
     use super::*;
     use crate::wind::Wind;
 
-    /// `None` en máquinas sin Vulkan: las pruebas de GPU se omiten con aviso.
+    /// `None` en máquinas sin Vulkan: las pruebas de GPU se omiten con aviso,
+    /// salvo con `SNOW_REQUIRE_GPU` (en CI), para que no pasen en falso.
     fn sim(w: usize, h: usize) -> Option<Mpm> {
-        Mpm::new(w, h, 7, Power::Low, true)
-            .map_err(|e| eprintln!("OMITIDA: {e}"))
-            .ok()
+        match Mpm::new(w, h, 7, Power::Low, true) {
+            Ok(sim) => Some(sim),
+            Err(e) if std::env::var_os("SNOW_REQUIRE_GPU").is_some() => panic!("{e}"),
+            Err(e) => {
+                eprintln!("OMITIDA: {e}");
+                None
+            }
+        }
     }
 
     fn alive(sim: &Mpm) -> Vec<Particle> {
