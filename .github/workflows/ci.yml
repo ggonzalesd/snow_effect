@@ -68,7 +68,6 @@ jobs:
         if: ${{ matrix.target }}
         env:
           TARGET: ${{ matrix.target }}
-          CARGO_TARGET_RISCV64GC_UNKNOWN_LINUX_MUSL_LINKER: rust-lld
           CARGO_TARGET_RISCV64GC_UNKNOWN_LINUX_MUSL_RUNNER: qemu-riscv64-static
         run: |
           sudo apt-get update -q
@@ -80,6 +79,11 @@ jobs:
     name: build (${{ matrix.arch }}, ${{ matrix.flavor }})
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-24.04
+    # La glibc de esta imagen es la mínima que exigirán los binarios con GPU.
+    container: ubuntu:22.04
+    defaults:
+      run:
+        shell: bash
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -89,18 +93,22 @@ jobs:
         # aparte porque un binario estático no puede cargar drivers de Vulkan.
         flavor: [gpu, cpu]
     steps:
+      - name: Instalar Rust, enlazadores y QEMU
+        run: |
+          apt-get update -q
+          apt-get install -yq --no-install-recommends ca-certificates curl git gcc libc6-dev \
+            qemu-user-static binutils-multiarch \
+            gcc-aarch64-linux-gnu libc6-dev-arm64-cross gcc-riscv64-linux-gnu libc6-dev-riscv64-cross
+          curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain "$RUST"
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+        env:
+          DEBIAN_FRONTEND: noninteractive
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: rustup toolchain install "$RUST" --profile minimal && rustup default "$RUST"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ${{ matrix.arch }}-${{ matrix.flavor }}
-      - name: Instalar enlazadores y QEMU
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -yq --no-install-recommends qemu-user-static binutils-multiarch \
-            gcc-aarch64-linux-gnu libc6-dev-arm64-cross gcc-riscv64-linux-gnu libc6-dev-riscv64-cross
       - name: Compilar, probar y empaquetar
         run: ./scripts/package.sh ${{ matrix.arch }} ${{ matrix.flavor }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

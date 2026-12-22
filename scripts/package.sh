@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Compila, prueba y empaqueta un binario en dist/.
 # Uso: scripts/package.sh <x86_64|aarch64|riscv64> <gpu|cpu>
-# Pensado para Ubuntu 24.04 x86_64 con los paquetes que instala ci.yml.
+# Pensado para Ubuntu 22.04 x86_64 con los paquetes que instala ci.yml.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -22,12 +22,6 @@ gpu) target=$rust_arch-unknown-linux-gnu features=() name=snoweffect ;;
 cpu) target=$rust_arch-unknown-linux-musl features=(--no-default-features) name=snoweffect-cpu ;;
 *) echo "variante desconocida: $flavor" >&2; exit 2 ;;
 esac
-
-export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc
-export CARGO_TARGET_RISCV64GC_UNKNOWN_LINUX_GNU_LINKER=riscv64-linux-gnu-gcc
-export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
-export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
-export CARGO_TARGET_RISCV64GC_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
 
 rustup target add "$target"
 cargo build --locked --release "${features[@]}" --target "$target"
