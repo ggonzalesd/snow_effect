@@ -1,0 +1,111 @@
+name: ci
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  # release.yml reutiliza este mismo pipeline antes de publicar.
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' && github.ref_name != 'master' }}
+
+env:
+  # Fijado para que una versión nueva de clippy no rompa CI por sorpresa.
+  RUST: "1.100.0"
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    # En los PR del propio repo ya se ejecutó por el push.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$RUST" --profile minimal -c clippy,rustfmt && rustup default "$RUST"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo clippy --locked --all-targets --no-default-features -- -D warnings
+
+  test:
+    name: test (${{ matrix.arch }})
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, runner: ubuntu-24.04 }
+          - { arch: aarch64, runner: ubuntu-24.04-arm }
+          # GitHub no tiene runners RISC-V: solo CPU, emulado con QEMU.
+          - { arch: riscv64, runner: ubuntu-24.04, target: riscv64gc-unknown-linux-musl }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$RUST" --profile minimal && rustup default "$RUST"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ matrix.arch }}
+      - name: Tests de CPU y GPU (Vulkan por software)
+        if: ${{ !matrix.target }}
+        env:
+          SNOW_REQUIRE_GPU: 1
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends mesa-vulkan-drivers libvulkan1
+          cargo test --locked --release
+      - name: Tests de CPU emulados
+        if: ${{ matrix.target }}
+        env:
+          TARGET: ${{ matrix.target }}
+          CARGO_TARGET_RISCV64GC_UNKNOWN_LINUX_MUSL_LINKER: rust-lld
+          CARGO_TARGET_RISCV64GC_UNKNOWN_LINUX_MUSL_RUNNER: qemu-riscv64-static
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends qemu-user-static
+          rustup target add "$TARGET"
+          cargo test --locked --release --no-default-features --target "$TARGET"
+
+  build:
+    name: build (${{ matrix.arch }}, ${{ matrix.flavor }})
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86_64, aarch64, riscv64]
+        # gpu: glibc, carga Vulkan. cpu: musl estático, sin dependencias. Van
+        # aparte porque un binario estático no puede cargar drivers de Vulkan.
+        flavor: [gpu, cpu]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$RUST" --profile minimal && rustup default "$RUST"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ matrix.arch }}-${{ matrix.flavor }}
+      - name: Instalar enlazadores y QEMU
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends qemu-user-static binutils-multiarch \
+            gcc-aarch64-linux-gnu libc6-dev-arm64-cross gcc-riscv64-linux-gnu libc6-dev-riscv64-cross
+      - name: Compilar, probar y empaquetar
+        run: ./scripts/package.sh ${{ matrix.arch }} ${{ matrix.flavor }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: snoweffect-${{ matrix.flavor }}-${{ matrix.arch }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+          retention-days: 14
